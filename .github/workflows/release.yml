@@ -1,0 +1,107 @@
+name: Build and Release IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version tag, e.g. 0.7.1 or v0.7.1 (created if it does not exist)"
+        required: true
+        type: string
+  push:
+    tags:
+      - "v[0-9]*"
+      - "[0-9]*"
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+# Publishing a release with a new tag fires both "push" and "release".
+# Sharing one group per tag keeps only one of the two builds.
+concurrency:
+  group: release-${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version and source
+        run: |
+          VERSION="${TAG#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; then
+            echo "::error::Invalid tag '$TAG'. Expected x.y.z or vx.y.z"
+            exit 1
+          fi
+          # A manual run for an existing tag must build that tag, not the selected branch
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            git checkout --detach "refs/tags/$TAG"
+          fi
+          git submodule update --init --recursive
+          for dir in Dependencies/minimuxer Dependencies/SideSign; do
+            if [ -z "$(ls -A "$dir" 2>/dev/null)" ]; then
+              echo "::error::Submodule $dir is missing. Fork SideStore/SideStore instead of uploading a source zip."
+              exit 1
+            fi
+          done
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BUILD_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+
+      - name: Install tools
+        run: brew install ldid xcbeautify
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - name: Build IPA
+        run: |
+          set -o pipefail
+          python3 scripts/ci/workflow.py set-marketing-version "$VERSION"
+          mkdir -p build/logs
+          NSUnbufferedIO=YES make -B build 2>&1 | tee build/logs/build.log | xcbeautify --renderer github-actions
+          make fakesign 2>&1 | tee -a build/logs/build.log
+          make ipa 2>&1 | tee -a build/logs/build.log
+          mv SideStore.ipa "SideStore-$VERSION.ipa"
+          zip -r -q -9 "SideStore-$VERSION-dSYMs.zip" SideStore.xcarchive/dSYMs
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build/logs/build.log
+          if-no-files-found: ignore
+
+      - name: Publish to GitHub Release
+        run: |
+          FILES=("SideStore-$VERSION.ipa" "SideStore-$VERSION-dSYMs.zip")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            EXTRA=()
+            if [[ "$VERSION" == *-* ]]; then EXTRA+=(--prerelease); fi
+            gh release create "$TAG" "${FILES[@]}" \
+              --target "$BUILD_SHA" \
+              --title "SideStore $VERSION" \
+              --generate-notes \
+              ${EXTRA[@]+"${EXTRA[@]}"}
+          fi
