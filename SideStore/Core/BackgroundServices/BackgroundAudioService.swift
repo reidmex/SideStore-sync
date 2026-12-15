@@ -68,8 +68,11 @@ public final class BackgroundAudioService: BackgroundService, @unchecked Sendabl
         lock.lock()
         defer { lock.unlock() }
 
+        guard player != nil else { return }
         player?.stop()
         player = nil
+        // Release the audio session so iOS can suspend us. needs proper testing
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     public func prepare() async -> Bool {

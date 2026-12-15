@@ -17,6 +17,7 @@ private extension Color {
 struct UserCustomizationsView: View {
     @State private var selectedBackend: GatewayBackend = selectedGatewayBackendCache
     @State private var isBackgroundServiceEnabled: Bool = UserDefaults.standard.isBackgroundServiceEnabled
+    @State private var isIdleKeepaliveEnabled: Bool = UserDefaults.standard.isIdleBackgroundKeepaliveEnabled
     @State private var selectedBackgroundServiceMode: BackgroundServiceMode = UserDefaults.standard.backgroundServiceMode
     @State private var useOnDeviceAnisette: Bool = UserDefaults.standard.useOnDeviceAnisette
     @State private var showAnisetteRestartConfirmation: Bool = false
@@ -397,6 +398,21 @@ struct UserCustomizationsView: View {
                                 BackgroundServiceManager.setEnabled(newValue)
                             }
                         ))
+                        
+                        divider
+                        
+                        toggleRow(
+                            title: "Keep Alive While Idle",
+                            subtitle: "Stay running even with no task in progress. Uses much more battery.",
+                            isOn: Binding(
+                                get: { isIdleKeepaliveEnabled },
+                                set: { newValue in
+                                    isIdleKeepaliveEnabled = newValue
+                                    BackgroundServiceManager.setKeepsAliveWhileIdle(newValue)
+                                }
+                            )
+                        )
+                        .disabled(!isBackgroundServiceEnabled)
                         
                         divider
                         

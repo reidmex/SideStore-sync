@@ -9,6 +9,33 @@
 import SwiftUI
 import Network
 
+// MARK: - Background Handling
+
+// onDisappear is not called when the app is backgrounded, so scanning has to be paused explicitly.
+private struct PauseInBackground: ViewModifier {
+    let pause: () -> Void
+    let resume: () -> Void
+    @State private var isVisible = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { isVisible = true }
+            .onDisappear { isVisible = false }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                if isVisible { pause() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                if isVisible { resume() }
+            }
+    }
+}
+
+private extension View {
+    func pausesInBackground(pause: @escaping () -> Void, resume: @escaping () -> Void) -> some View {
+        modifier(PauseInBackground(pause: pause, resume: resume))
+    }
+}
+
 // MARK: - Root View (Domains List)
 
 // Entry point: discovers and lists browsable Bonjour domains.
@@ -119,6 +146,7 @@ struct BonjourDiscoveryView: View {
             debugLog("[BonjourDiscoveryView] onDisappear")
             stopAutoRefresh()
         }
+        .pausesInBackground(pause: stopAutoRefresh, resume: { startAutoRefresh() })
     }
     
     private func startAutoRefresh(triggerImmediateScan: Bool = false) {
@@ -327,6 +355,7 @@ struct ServiceTypesView: View {
             debugLog("[ServiceTypesView] onDisappear for '\(domain)'")
             stopAutoRefresh()
         }
+        .pausesInBackground(pause: stopAutoRefresh, resume: { startAutoRefresh() })
     }
     
     private func startAutoRefresh(triggerImmediateScan: Bool = false) {
@@ -573,6 +602,7 @@ struct ServiceInstancesView: View {
             debugLog("[ServiceInstancesView] onDisappear for '\(serviceType)' in '\(domain)'")
             stopAutoRefresh()
         }
+        .pausesInBackground(pause: stopAutoRefresh, resume: { startAutoRefresh() })
     }
     
     private func startAutoRefresh(triggerImmediateScan: Bool = false) {
@@ -783,6 +813,7 @@ struct ServiceDetailView: View {
             debugLog("[ServiceDetailView] onDisappear: Stopped resolving '\(service.name)'")
             stopAutoRefresh()
         }
+        .pausesInBackground(pause: stopAutoRefresh, resume: { startAutoRefresh() })
         .refreshable {
             await performManualRefresh()
         }

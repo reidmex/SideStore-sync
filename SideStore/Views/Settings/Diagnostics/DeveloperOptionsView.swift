@@ -868,7 +868,8 @@ struct DeveloperOptionsView: View {
 
     private func triggerStartBackgroundService() {
         guard let top = UIApplication.shared.topViewController() else { return }
-        let started = BackgroundServiceManager.ensureBackgroundServicesStarted()
+        // Manual test: start regardless of whether any operation is running
+        let started = UserDefaults.standard.isBackgroundServiceEnabled && BackgroundServiceManager.shared.start()
         let modeName = UserDefaults.standard.backgroundServiceMode.displayName
         if started {
             let toastView = ToastView(text: NSLocalizedString("Started Background Service", comment: ""), detailText: "\(modeName) keepalive is running.")

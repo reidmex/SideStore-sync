@@ -114,6 +114,9 @@ final class PipelineRunner: Sendable
             return taskID
         }
         
+        // Keep the app alive only while these operations are running
+        let keepalive = await BackgroundActivity()
+        
         // Disable the idleTimeout
         await MainActor.run {
             if !UIApplication.shared.isIdleTimerDisabled {
@@ -122,6 +125,7 @@ final class PipelineRunner: Sendable
         }
         
         defer {
+            withExtendedLifetime(keepalive) {}
             for operation in operations {                   // Clean up progress for all operations
                 progress.set(nil, for: operation)
             }

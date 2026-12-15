@@ -57,6 +57,21 @@ public final class BackgroundServiceManager: @unchecked Sendable {
         }
     }
 
+    // Number of live BackgroundActivity tokens. Only mutated on the main actor.
+    nonisolated(unsafe) private static var activityCount = 0
+
+    @MainActor
+    fileprivate static func beginActivity() {
+        activityCount += 1
+        ensureBackgroundServicesStarted()
+    }
+
+    @MainActor
+    fileprivate static func endActivity() {
+        activityCount = max(0, activityCount - 1)
+        ensureBackgroundServicesStarted()
+    }
+
     public static func stop() {
         shared.stop()
     }
@@ -65,22 +80,33 @@ public final class BackgroundServiceManager: @unchecked Sendable {
         shared.stop()
         UserDefaults.standard.backgroundServiceMode = mode
         if UserDefaults.standard.isBackgroundServiceEnabled {
-            service(for: mode).start()
+            // Ask for location permission now rather than in the middle of an operation
+            if mode == .location {
+                Task { @MainActor in _ = await BackgroundLocationService.shared.prepare() }
+            }
+            ensureBackgroundServicesStarted()
         }
     }
 
     public static func setEnabled(_ enabled: Bool) {
         UserDefaults.standard.isBackgroundServiceEnabled = enabled
         if enabled {
-            _ = ensureBackgroundServicesStarted()
+            ensureBackgroundServicesStarted()
         } else {
             stop()
         }
     }
 
+    public static func setKeepsAliveWhileIdle(_ keepsAlive: Bool) {
+        UserDefaults.standard.isIdleBackgroundKeepaliveEnabled = keepsAlive
+        ensureBackgroundServicesStarted()
+    }
+
+    /// Starts the keepalive only if it is currently needed, and stops it otherwise.
     @discardableResult
     public static func ensureBackgroundServicesStarted() -> Bool {
-        guard UserDefaults.standard.isBackgroundServiceEnabled else {
+        guard UserDefaults.standard.isBackgroundServiceEnabled,
+              UserDefaults.standard.isIdleBackgroundKeepaliveEnabled || activityCount > 0 else {
             stop()
             return false
         }
@@ -91,4 +117,16 @@ public final class BackgroundServiceManager: @unchecked Sendable {
     }
 
     private init() {}
+}
+
+/// Keeps the app alive in the background for as long as this object is retained.
+public final class BackgroundActivity: Sendable {
+    @MainActor
+    public init() {
+        BackgroundServiceManager.beginActivity()
+    }
+
+    deinit {
+        Task { @MainActor in BackgroundServiceManager.endActivity() }
+    }
 }

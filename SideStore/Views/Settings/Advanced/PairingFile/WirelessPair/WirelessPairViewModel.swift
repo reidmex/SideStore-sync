@@ -73,7 +73,17 @@ final class WirelessPairViewModel: ObservableObject {
     @Published var statusText = "Ready to pair"
     @Published var subStatusText = "Tap Start to advertise this device on the local network."
     @Published var pinCode: String? = nil
-    @Published var isAdvertising = false
+    @Published var isAdvertising = false {
+        // Pairing requires switching to another screen or app, so stay alive meanwhile
+        didSet {
+            if !isAdvertising {
+                keepalive = nil
+            } else if keepalive == nil {
+                keepalive = BackgroundActivity()
+            }
+        }
+    }
+    private var keepalive: BackgroundActivity?
     @Published var pairedDevice: MinimuxerPairedDevice? = nil
     @Published var errorMessage: String? = nil
     @Published var serviceID: String? = nil
