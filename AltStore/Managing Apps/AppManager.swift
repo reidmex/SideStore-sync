@@ -656,6 +656,8 @@ final class AppManager: ObservableObject, @unchecked Sendable
     {
         Task.detached {
             debugLog("[AppManager] enableJIT() called for app: \(installedApp.bundleIdentifier)")
+            let keepalive = await BackgroundActivity()
+            defer { withExtendedLifetime(keepalive) {} }
             let dbBackgroundContext = DatabaseManager.shared.persistentContainer.newBackgroundContext()
             let context = StandaloneOperationContext(steps: .enableJIT, dbBackgroundContext: dbBackgroundContext)
             do {
